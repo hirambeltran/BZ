@@ -1,8 +1,3 @@
-## build_faithful_inputs.R — rebuild the bootstrap inputs exactly as the
-## original code does (Boortstrap_CI_ex_computation_*.R + function_analysis_all.r
-## / function_analysis_all2.r + function_combining_lifetables.R, in
-## original_code/), from the raw files in data/.
-##
 ## The point of this script is the DATA: the original files build their
 ## (deaths, exposure) inputs from the raw sources with their own year
 ## restrictions and top-coding, and those inputs differ from
@@ -12,7 +7,7 @@
 ##   2. The HMD 110+ open interval is summed into age 100 (the dataset
 ##      drops it).
 ##   3. Sardinia age 102 is summed into age 100 (the dataset drops it).
-## The bootstrap itself (bootstrap_faithful.R) uses only the (deaths,
+## The bootstrap itself only the (deaths,
 ## exposure) table built here, plus the observed per-period life-table values
 ## (ex70_obs, S_obs) built here by the same construction the original uses
 ## for its per.lts object.
@@ -54,8 +49,7 @@ COUNTRY_OF <- c(Sardinia = "Italy", Okinawa = "Japan", Nicoya = "Costa Rica")
 
 ## ---- combinining.fnc, as written (function_combining_lifetables.R) --------
 ## Only deaths/popjul are used. ax is set to 0.5; qx = 1 at 100 and qx = 1
-## wherever mx == 0 (that branch is the original's, kept verbatim); Lx at
-## 100 is lx/mx (0.5 if mx == 0); closed ages use Lx = lx_next + 0.5*dx.
+## wherever mx == 0; Lx at 100 is lx/mx (0.5 if mx == 0); closed ages use Lx = lx_next + 0.5*dx.
 combinining_lt <- function(d) {
   d <- copy(d[age >= FIRST_AGE])
   tmp <- d[age < TOP_AGE, .(deaths = sum(deaths), pop = sum(popjul)), by = c("male", "age")]
@@ -77,7 +71,7 @@ combinining_lt <- function(d) {
   d[]
 }
 
-## ---- readers ---------------------------------------------------------------
+## ---- reading data ---------------------------------------------------------------
 ## HMD 1x1 Deaths / Exposures: Year, Age, Female, Male, Total.
 ## The file's Age column ends in "110+" (the open interval); as in the
 ## original code, age is assigned by row order (0:110 within each Year) after
@@ -120,7 +114,7 @@ period_totals <- function(d, periods) {
   }))
 }
 
-## Observed per-period life-table values, combinining.fnc construction.
+## Observed per-period life-table values
 per_lts_obs <- function(d, periods) {
   rbindlist(lapply(periods, function(p) {
     lt <- combinining_lt(d[year %in% p$years, .(male, age, deaths, popjul = pop)])
@@ -167,8 +161,9 @@ jpn_d <- read_hmd_de("JPN_Deaths_1x1.txt", 1990:2019)
 jpn_e <- read_hmd_de("JPN_Exposures_1x1.txt", 1990:2019)
 jpn <- merge(jpn_d[, .(year, age, male, deaths = v)],
              jpn_e[, .(year, age, male, pop = v)], by = c("year", "age", "male"))
+
 ## Observed values for Okinawa/Japan come from the HMD life tables directly
-## (no combinining.fnc): ex at 70, and Sx at 100 recomputed from px = 1 - qx.
+## ex at 70, and Sx at 100 recomputed from px = 1 - qx.
 oki_lt <- rbind(read_hmd_lt("Okinawa_fltper_1x1.txt", 1990:2019)[, male := 0L],
                 read_hmd_lt("Okinawa_mltper_1x1.txt", 1990:2019)[, male := 1L])
 jpn_lt <- rbind(read_hmd_lt("JPN_fltper_1x1.txt", 1990:2019)[, male := 0L],
@@ -193,7 +188,7 @@ comp <- merge(comp_d[, .(ctry, year, age, male, deaths = v)],
               by = c("ctry", "year", "age", "male"))[
   , .(deaths = sum(deaths), pop = sum(pop)), by = c("year", "age", "male")]
 
-## ---- Assemble inputs ---------------------------------------------------------
+## ---- Putting together inputs ---------------------------------------------------------
 mk <- function(d, site, role) {
   period_totals(d, PERIODS[[site]])[, `:=`(site = site, role = role)]
 }
@@ -245,7 +240,7 @@ ds <- ds[age >= FIRST_AGE, age := pmin(age, TOP_AGE)][
 cmp <- merge(inputs[, .(site, role, sex, period, age, deaths, exposure)],
              ds, by = c("site", "role", "sex", "period", "age"), all = TRUE)
 cmp[, `:=`(d_deaths = deaths - deaths_ds, d_exposure = exposure - exposure_ds)]
-## Float summation-order noise is ~1e-10; only real differences count.
+                           
 diff_rows <- cmp[abs(d_deaths) > 1e-6 | abs(d_exposure) > 1e-6]
 fwrite(diff_rows, file.path(OUT, "comparison_vs_dataset.csv"))
 message("input rows: ", nrow(inputs), "; obs rows: ", nrow(obs),
