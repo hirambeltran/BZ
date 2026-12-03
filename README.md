@@ -1,9 +1,7 @@
 # Blue-zones bootstrap
 
 Efficient bootstrap of e70 and S(70→100) for the blue zones (Sardinia,
-Okinawa, Nicoya) versus their countries and a France + Japan + Hong Kong
-composite, using exactly the data and life-table construction of the
-original code, with slope confidence intervals from the bootstrap
+Okinawa, Nicoya) versus their countries and a composite (France + Japan + Hong Kong) with slope confidence intervals from the bootstrap
 percentile distribution.
 
 ## Layout
