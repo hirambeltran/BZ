@@ -1,24 +1,7 @@
 ## bootstrap_blue_zones_updated.R — efficient bootstrap of e70 and S(70 -> 100)
-## for the blue zones, using EXACTLY the data and life-table construction of
-## the original code (function_analysis_all.r / function_analysis_all2.r,
-## function_combining_lifetables.R, Boortstrap_CI_ex_computation_*.R — copies
-## in original_code/), and re-estimating the slope confidence intervals from
-## the bootstrap percentile distribution.
+## for the blue zones.
 ##
-## This is the updated version of the efficient bootstrap delivered 2026-11-30
-## (bootstrap_tables.R, in ../bootstrap/). The file
-## bootstrap_blue_zones_Claude.r was not in the linked folder when this was
-## written, so that delivered script was the base; the file itself was
-## received 2026-12-02 (copy in this folder) and diffed against
-## bootstrap_tables.R Part 1: the two are identical line for line except for
-## the stray `life_table(dt[])` line (removed in the delivered script — it
-## errors, dt has no rep/mx columns there), a diagnostic message, and the
-## output format (the Claude file writes 5 CSVs; the delivered script saves
-## .rds files, which Part 2 turns into the Excel tables). Nothing in the
-## results or the verification changes: this script is the Claude file with
-## the original code's data and life-table construction substituted, as below.
-##
-## Data (see build_faithful_inputs.R, run first — it reads the raw files in
+## Data (see build_data_inputs.R, run first — it reads the raw files in
 ## data/ and writes output/inputs.rds and output/obs.rds):
 ##   - (deaths, exposure) at ages 70-100 by site/role/sex/period, top-coded
 ##     at 100 (ages >= 100 summed, INCLUDING the HMD 110+ open interval and
@@ -28,43 +11,24 @@
 ##   - The composite pools France + Japan + Hong Kong (deaths and exposure
 ##     summed) for each site's periods.
 ##   - Observed per-period life-table values (ex70_obs, S_obs) are the
-##     original per.lts values: combinining.fnc's construction for Nicoya,
-##     Sardinia/Italy and the composite, the HMD life tables directly for
-##     Okinawa/Japan.
+##     original period life tables values.
 ##
-## Life table (the original lifetab(), function_analysis_all.r):
+## Life table:
 ##   - mx = deaths / exposure (0 where exposure is 0), qx = 1 - exp(-mx) for
 ##     ages 70-99 (constant force of mortality within the interval), qx = 1
 ##     at age 100, Lx at 100 = 0.5 * lx(100) (half a year lived at 100),
-##     Lx at other ages = dx / mx (lx where mx == 0), radix 100.
-##   - This replaces the November code's qx = mx / (1 + 0.5*mx) and
-##     Lx(100) = lx / mx. It is the ONLY life table used for the bootstrap;
-##     combinining.fnc's qx = mx / (1 + 0.5*mx) construction is used only for
-##     the observed per.lts values (see build_faithful_inputs.R).
-##   - Two pieces of the original files' pre-processing do NOT affect any
-##     result and are therefore not carried over (verified: the points below
-##     match the original outputs without them):
-##       * ax empirically estimated from the original life tables
-##         (ax = (Lx - nx*lx_next)/dx): combinining.fnc overwrites ax = 0.5
-##         and lifetab() never uses ax, so the estimated values are dead
-##         code in the original pipeline.
-##       * mx = dx/Lx at age 100 in the pre-processing: combinining.fnc
-##         recomputes mx = deaths/pop, and lifetab() recomputes mx from the
-##         resampled deaths, so that value is never used either.
-##   - The Sardinia Women 1987-1991 zero-death cells (ages 98, 99) ARE
-##     reproduced: combinining.fnc sets qx = 1 wherever mx == 0, so its
-##     observed S is 0 for that group (see obs.rds); the bootstrap lifetab
-##     is unaffected (qx = 1 - exp(0) = 0 there).
+##     Lx at other ages = dx / mx (lx where mx == 0), radix 100 leading to
+##     lx values corresponding to percent surviving up to age x
+##   - The Sardinia Women 1987-1991 observed zero-death cells (ages 98, 99) ARE
+##     reproduced.
 ##
-## Bootstrap (the original b.func, vectorised):
+## Bootstrap:
 ##   - B = 1000 Poisson replicates per (site, role, sex, period) group,
 ##     exposure fixed, Dsim = rpois(lambda = Px * (deaths / Px)) with
 ##     Dsim[100] set to the exposure at 100, and set.seed(123) reset at the
 ##     start of EVERY group — so every group draws the same uniform stream
-##     (the replicates are coupled across groups by replicate index, as in
-##     the original; differences and deltas pair replicates by index).
-##   - The vectorised draw rpois(1000*31, lambda = rep(lam, times = 1000))
-##     reproduces the original's 1000 sequential rpois(31) calls exactly.
+##     (the replicates are coupled across groups by replicate index; 
+##     differences and deltas pair replicates by index).
 ##
 ## Point estimates and CIs:
 ##   - Levels (e70, S): point = bootstrap MEAN (the original's ex.mean /
@@ -74,32 +38,20 @@
 ##   - Slopes (annual change): point = mean of the per-replicate deltas
 ##     (identical to the original lm() coefficient, the difference in means).
 ##     CI_SLOPE = "percentile" (default, task 2): 2.5%/97.5% percentiles of
-##     the per-replicate deltas. CI_SLOPE = "lm" (task 1 verification):
+##     the per-replicate deltas. 
+##     CI_SLOPE = "lm":
 ##     the original's lm() + broom::tidy(conf.int = TRUE) interval,
-##     estimate +/- qt(0.975, 1998) * sqrt((s1^2 + s2^2) / 1000), computed
-##     in closed form (the OLS coefficient is the difference in means and
-##     the SE is the pooled two-sample SE); with CI_SLOPE = "lm" the script
+##     the OLS coefficient is the difference in means and
+##     the SE is the pooled two-sample SE; with CI_SLOPE = "lm" the script
 ##     reproduces the original Table 1 / Table 2 values.
 ##   - Differences, ratios, acceleration: point = mean over replicates,
 ##     CI = percentiles (paired by replicate index).
-##
-## One data caveat, quantified in README.md: the Japan (JPN_*) files in the
-## linked folder are a newer vintage than the ones the Okinawa-Japan .RData
-## was built from (deaths differ by up to 48 per cell, ~0.1%), so the
-## Okinawa/Japan blocks cannot match the attached tables exactly from this
-## folder's data. Every other block matches the original outputs exactly
-## (see verify_bootstrap.R).
 ##
 ## Run from this folder (after build_faithful_inputs.R):
 ##   R_LIBS_USER=~/workspace/R-library Rscript bootstrap_blue_zones_updated.R
 ## Override the CI method or output folder without editing:
 ##   BOOTSTRAP_CI_SLOPE=lm BOOTSTRAP_OUT_DIR=output_lm R_LIBS_USER=... Rscript ...
 ## Writes the six .rds tables and Table_1.xlsx / Table_2.xlsx into OUT_DIR.
-##
-## Style: data.table throughout, := by reference, fread()/fwrite() I/O,
-## future/furrr with plan(multisession) before parallel code, future_map()
-## + rbindlist() (not future_map_dfr()), vectorised code with no for-loops
-## on rows, chaining with [][], .SD/.SDcols, setkey(), fifelse().
 
 if (dir.exists("~/workspace/R-library")) {
   .libPaths(c("~/workspace/R-library", .libPaths()))
@@ -125,7 +77,7 @@ KEYS      <- c("site", "role", "sex", "period")
 dir.create(OUT_DIR, showWarnings = FALSE)
 
 ## ---- Inputs ------------------------------------------------------------------
-## Built by build_faithful_inputs.R from data/ (see its header). inputs has
+## Built by build_data_inputs.R from data/ (see its header). inputs has
 ## one row per (site, role, sex, period, age 70..100) with deaths/exposure;
 ## obs has the observed per.lts values (ex70_obs, S_obs as a proportion).
 inputs <- readRDS("output/inputs.rds")
@@ -135,11 +87,10 @@ stopifnot(all(inputs[age < OPEN_AGE, exposure > 0]))   # else lam is NaN (see be
 setkeyv(inputs, c(KEYS, "age"))
 
 ## ---- Life-table indicators, vectorised over replicates ------------------------
-## lt_indicators(D, Px): D is a reps x 31 matrix of death counts (columns
-## ages 70..100), Px the length-31 exposure vector. Returns ex70 (years) and
+## Returns ex70 (years) and
 ## S100 (proportion surviving 70 -> 100) per row, by the original lifetab():
 ## qx = 1 - exp(-mx), qx = 1 at 100, Lx(100) = 0.5*lx(100), Lx = dx/mx
-## (lx where mx == 0) at other ages. Radix cancels; it is not used.
+## (lx where mx == 0) at other ages. 
 lt_indicators <- function(D, Px) {
   mx <- sweep(D, 2L, Px, `/`)
   qx <- 1 - exp(-mx)
@@ -157,7 +108,7 @@ lt_indicators <- function(D, Px) {
 }
 
 ## ---- Bootstrap, one group ------------------------------------------------------
-## Faithful to b.func: set.seed(123) per group, B = 1000 Poisson draws with
+## set.seed(123) per group, B = 1000 Poisson draws with
 ## lambda = Px * (deaths / Px) in replicate-major order, Dsim[100] = Px[100].
 boot_group <- function(g) {
   deaths <- g$deaths
@@ -179,7 +130,7 @@ plan(multisession, workers = max(1L, availableCores() - 1L))
 boot_list <- future_map(seq_len(nrow(groups)), function(i) {
   g <- inputs[groups[i], on = KEYS]
   cbind(groups[i], boot_group(g))
-}, .options = furrr_options(seed = NULL))   # no furrr seeding: boot_group sets
+}, .options = furrr_options(seed = NULL))    
 ## set.seed(123) itself at the start of every group, so the draws are
 ## deterministic and identical in every worker; the future RNG check is off.
 plan(sequential)
@@ -219,7 +170,7 @@ summarise_ci <- function(x, cols, by) {
 levels_tab <- summarise_ci(ind, "value", c("site", "role", "sex", "indicator", "period", "t_mid"))
 setnames(levels_tab, "value.mean", "value")
 levels_tab[, value.sig := NULL]
-## Attach the observed per.lts values for reference (not plotted in the tables).
+## Attach the observed per.lts values for reference (not shown in the tables).
 levels_tab <- merge(levels_tab,
                     obs[, .(site, role, sex, period, ex70_obs, S_obs)],
                     by = c("site", "role", "sex", "period"), all.x = TRUE)
@@ -232,7 +183,7 @@ if (CI_SLOPE == "percentile") {
   change_tab <- summarise_ci(chg, "delta", c("site", "role", "sex", "indicator", "interval"))
   setnames(change_tab, "delta.mean", "delta")
 } else {
-  ## Original lm() + broom::tidy(conf.int = TRUE), in closed form: the OLS
+  ##  
   ## coefficient on a binary period factor is the difference in group means;
   ## its SE is the pooled two-sample SE with df = 2*1000 - 2 = 1998.
   by_cols <- c("site", "role", "sex", "indicator", "interval")
@@ -279,7 +230,7 @@ setnames(ratio_tab, c("ratio_country.mean", "ratio_composite.mean"),
 ratio_tab[, c("ratio_country.sig", "ratio_composite.sig") := NULL]
 diff_tab[, retains_advantage := diff_country.lo > 0 & diff_composite.lo > 0]
 
-## ---- Save ------------------------------------------------------------------------
+## ---- Saving results ------------------------------------------------------------------------
 saveRDS(levels_tab, file.path(OUT_DIR, "levels_tab.rds"))
 saveRDS(change_tab, file.path(OUT_DIR, "change_tab.rds"))
 saveRDS(accel_tab,  file.path(OUT_DIR, "accel_tab.rds"))
@@ -291,11 +242,8 @@ message("CI_SLOPE = ", CI_SLOPE, "; saved: levels ", nrow(levels_tab),
         "; diff ", nrow(diff_tab), "; ratio ", nrow(ratio_tab))
 
 ## ================= Part 2: Table 1 / Table 2 Excel files =================
-## The table writer from bootstrap_tables.R (2026-11-30), unchanged: it reads
-## levels_tab / change_tab from OUT_DIR and builds Table_1.xlsx and
-## Table_2.xlsx in the layout of the attached template files. The only
-## difference from November is the input: the point is now the bootstrap
-## mean (not rep 0) and the slope CIs are percentile (or lm, per CI_SLOPE).
+## it reads levels_tab / change_tab from OUT_DIR and builds Table_1.xlsx and
+## Table_2.xlsx in the layout of the attached template files. 
 levels_tab <- readRDS(file.path(OUT_DIR, "levels_tab.rds"))
 change_tab <- readRDS(file.path(OUT_DIR, "change_tab.rds"))
 
@@ -483,7 +431,7 @@ write_summary_sheet <- function(wb, ind, sheet_name, bottom_rule) {
   h <- headers(ind)
   blocks <- build_blocks(ind)
   disp <- attach_block_rows(disp_key, blocks)
-  scale <- h$scale   # "100*" prefix for Table 1, "" for Table 2
+  scale <- h$scale    
 
   addWorksheet(wb, sheet_name)
   # Title
@@ -727,11 +675,7 @@ write_sheet1 <- function(wb, ind) {
 ## ---- Build both files --------------------------------------------------------
 ## NOTE: this openxlsx version writes dangling drawing/vmlDrawing
 ## relationships (and Content_Types overrides) for every worksheet, pointing
-## at drawing parts it never creates. Excel tolerates them, but strict
-## readers (openpyxl) fail on the missing parts, so clean_xlsx() strips the
-## dangling entries after each save. Nothing in the sheets references them
-## (no <drawing> or <legacyDrawing> elements), so removing them changes
-## nothing visible.
+## at drawing parts it never creates. 
 clean_xlsx <- function(path) {
   path <- normalizePath(path)
   tmp <- tempfile("xlsx_clean_")
